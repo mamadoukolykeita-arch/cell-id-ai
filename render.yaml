@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: cell-id-ai
+    runtime: python
+    plan: free
+    buildCommand: mkdir -p instance && pip install -r requirements.txt && python -m flask --app app init-db && python -m flask --app app train-ml
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 2 --timeout 120
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        value: sqlite:////opt/render/project/src/instance/cellid.db
+      - key: FORCE_HTTPS
+        value: "1"
+      - key: PYTHON_VERSION
+        value: "3.12.8"

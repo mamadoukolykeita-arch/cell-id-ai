@@ -1,0 +1,5 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CELL-ID AI</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
+<body><header><div class="hd"><h1>CELL-ID <b>AI</b></h1><p>Vérification de concordance génétique · données synthétiques ou autorisées</p></div>
+{% block nav %}{% endblock %}</header><main>{% with m = get_flashed_messages() %}{% for x in m %}<div class="card err">{{ x }}</div>{% endfor %}{% endwith %}
+{% block body %}{% endblock %}</main></body></html>

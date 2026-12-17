@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block body %}<div class="card"><h2>Journal d’audit</h2>
+<p>{{ n }} entrées · intégrité de la chaîne : <b>{{ 'VALIDE' if ok else 'ALTÉRÉE' }}</b></p>
+<div class="scroll"><table><tr><th>Date</th><th>Utilisateur</th><th>Action</th><th>Empreinte</th></tr>
+{% for r in rows %}<tr><td>{{ r.created_at }}</td><td>{{ r.user_id or '—' }}</td><td>{{ r.action }}</td><td>{{ r.hash[:12] }}</td></tr>{% endfor %}</table></div>
+<p><a href="{{ url_for('home') }}">Retour</a></p></div>{% endblock %}

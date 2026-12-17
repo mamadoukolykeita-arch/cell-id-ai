@@ -1,0 +1,204 @@
+"""CELL-ID AI : application Flask sécurisée. Lancer : flask --app app init-db && flask --app app run"""
+import os, re, json, hashlib, random, click
+from datetime import datetime, timedelta
+from dotenv import load_dotenv
+from flask import Flask, render_template, request, redirect, url_for, session, jsonify, abort, flash
+from flask_sqlalchemy import SQLAlchemy
+from flask_bcrypt import Bcrypt
+from flask_wtf.csrf import CSRFProtect
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+from flask_talisman import Talisman
+from cellid import engine, ml
+
+load_dotenv()
+https = os.getenv("FORCE_HTTPS", "0") == "1"
+app = Flask(__name__)
+app.config.update(
+    SECRET_KEY=os.getenv("SECRET_KEY") or os.urandom(32).hex(),
+    SQLALCHEMY_DATABASE_URI=os.getenv("DATABASE_URL", "sqlite:///dev.db"),
+    SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict", SESSION_COOKIE_SECURE=https,
+    PERMANENT_SESSION_LIFETIME=timedelta(minutes=20), MAX_CONTENT_LENGTH=100 * 1024)
+db = SQLAlchemy(app); bcrypt = Bcrypt(app); csrf = CSRFProtect(app)
+limiter = Limiter(get_remote_address, app=app, default_limits=["200 per hour"], storage_uri="memory://")
+Talisman(app, force_https=https, content_security_policy={"default-src": "'self'", "style-src": "'self'", "script-src": "'self'"},
+         content_security_policy_nonce_in=["script-src"], frame_options="DENY", referrer_policy="no-referrer")
+
+class User(db.Model):
+    __tablename__ = "users"
+    id = db.Column(db.Integer, primary_key=True)
+    email = db.Column(db.String(190), unique=True, nullable=False)
+    pw_hash = db.Column(db.String(100), nullable=False)
+    role = db.Column(db.String(20), nullable=False, default="analyste")
+    failed_attempts = db.Column(db.Integer, nullable=False, default=0)
+    locked_until = db.Column(db.DateTime)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+class Analysis(db.Model):
+    __tablename__ = "analyses"
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    hash_a = db.Column(db.String(64)); hash_b = db.Column(db.String(64))
+    verdict = db.Column(db.String(120)); identical = db.Column(db.Integer); discordant = db.Column(db.Integer)
+    missing = db.Column(db.Integer); log10_lr = db.Column(db.Float); p_value = db.Column(db.Float)
+    anomaly = db.Column(db.Integer); ml_json = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+class Audit(db.Model):
+    __tablename__ = "audit_log"
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"))
+    action = db.Column(db.String(190), nullable=False)
+    prev_hash = db.Column(db.String(64), nullable=False); hash = db.Column(db.String(64), nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+def _h(prev, uid, action, ts): return hashlib.sha256(f"{prev}|{uid}|{action}|{ts}".encode()).hexdigest()
+
+def log(action, uid=None):
+    last = Audit.query.order_by(Audit.id.desc()).first()
+    prev = last.hash if last else "0" * 64; ts = datetime.utcnow().replace(microsecond=0)
+    db.session.add(Audit(user_id=uid, action=action[:190], prev_hash=prev, hash=_h(prev, uid, action[:190], ts.isoformat()), created_at=ts))
+    db.session.commit()
+
+def current_user():
+    uid = session.get("uid"); return db.session.get(User, uid) if uid else None
+
+def login_required(f):
+    from functools import wraps
+    @wraps(f)
+    def w(*a, **k):
+        if not current_user(): return redirect(url_for("login"))
+        return f(*a, **k)
+    return w
+
+def strong(pw): return len(pw) >= 12 and re.search(r"[a-z]", pw) and re.search(r"[A-Z]", pw) and re.search(r"\d", pw)
+
+@app.route("/")
+@login_required
+def home(): return render_template("dashboard.html", user=current_user())
+
+@app.route("/register", methods=["GET", "POST"])
+@limiter.limit("5 per hour", methods=["POST"])
+def register():
+    if request.method == "POST":
+        email = request.form.get("email", "").strip().lower(); pw = request.form.get("password", "")
+        if not re.fullmatch(r"[^@\s]{1,64}@[^@\s]{1,120}\.[a-z]{2,}", email): flash("E-mail invalide.")
+        elif not strong(pw): flash("Mot de passe : 12 caractères min., majuscule, minuscule et chiffre.")
+        elif User.query.filter_by(email=email).first(): flash("Inscription impossible avec ces informations.")
+        else:
+            u = User(email=email, pw_hash=bcrypt.generate_password_hash(pw).decode()); db.session.add(u); db.session.commit()
+            log("inscription", u.id); return redirect(url_for("login"))
+    return render_template("auth.html", mode="register")
+
+@app.route("/login", methods=["GET", "POST"])
+@limiter.limit("10 per minute", methods=["POST"])
+def login():
+    if request.method == "POST":
+        email = request.form.get("email", "").strip().lower(); pw = request.form.get("password", "")
+        u = User.query.filter_by(email=email).first(); now = datetime.utcnow()
+        if u and u.locked_until and u.locked_until > now: flash("Compte temporairement verrouillé.")
+        elif u and bcrypt.check_password_hash(u.pw_hash, pw):
+            u.failed_attempts = 0; db.session.commit(); session.clear(); session.permanent = True; session["uid"] = u.id
+            log("connexion", u.id); return redirect(url_for("home"))
+        else:
+            if u:
+                u.failed_attempts += 1
+                if u.failed_attempts >= 5: u.locked_until = now + timedelta(minutes=15); u.failed_attempts = 0
+                db.session.commit()
+            log("échec de connexion", u.id if u else None); flash("Identifiants incorrects.")
+    return render_template("auth.html", mode="login")
+
+@app.post("/logout")
+def logout():
+    u = current_user()
+    if u: log("déconnexion", u.id)
+    session.clear(); return redirect(url_for("login"))
+
+@app.post("/api/analyze")
+@limiter.limit("30 per hour")
+def api_analyze():
+    u = current_user()
+    if not u: abort(401)
+    d = request.get_json(silent=True) or {}
+    ta, tb = d.get("a", ""), d.get("b", "")
+    if not isinstance(ta, str) or not isinstance(tb, str): abort(400)
+    A, ea = engine.parse_profile(ta); B, eb = engine.parse_profile(tb)
+    if ea or eb: return jsonify(errors=[f"A — {e}" for e in ea] + [f"B — {e}" for e in eb]), 422
+    r = engine.analyze(engine.compare(A, B), random.Random()); ml_res = ml.predict(r["counts"]); ml_models = ml.predict_all(r["counts"])
+    ha, hb = (hashlib.sha256(t.encode()).hexdigest() for t in (ta, tb))
+    c = r["counts"]
+    db.session.add(Analysis(user_id=u.id, hash_a=ha, hash_b=hb, verdict=r["verdict"], identical=c["identical"], discordant=c["discordant"],
+                            missing=c["missing"], log10_lr=r["log10_lr"], p_value=r["p_value"], anomaly=r["anomaly"], ml_json=json.dumps(ml_res)))
+    db.session.commit(); log(f"analyse {ha[:8]}/{hb[:8]}", u.id)
+    return jsonify(verdict=r["verdict"], counts=c, log10_lr=round(r["log10_lr"], 2), p_value=r["p_value"], anomaly=r["anomaly"],
+                   ml=ml_res, ml_models=ml_models, hash_a=ha[:16], hash_b=hb[:16], rows=r["rows"])
+
+@app.get("/api/history")
+def api_history():
+    u = current_user()
+    if not u: abort(401)
+    q = Analysis.query.filter_by(user_id=u.id).order_by(Analysis.id.desc()).limit(20)
+    return jsonify([{"date": a.created_at.strftime("%d/%m/%Y %H:%M"), "verdict": a.verdict, "lr": round(a.log10_lr, 1), "identical": a.identical} for a in q])
+
+@app.post("/api/scenario")
+def api_scenario():
+    if not current_user(): abort(401)
+    kind = (request.get_json(silent=True) or {}).get("kind")
+    if kind not in ml.KINDS: abort(400)
+    A, B = engine.scenario(kind, random.Random()); return jsonify(a=engine.to_text(A), b=engine.to_text(B))
+
+@app.get("/api/metrics")
+def api_metrics():
+    u = current_user()
+    if not u: abort(401)
+    return jsonify(ml.evaluate())
+
+@app.get("/api/me")
+def api_me():
+    u = current_user()
+    if not u: abort(401)
+    return jsonify(email=u.email, role=u.role)
+
+@app.get("/api/export")
+def api_export():
+    u = current_user()
+    if not u: abort(401)
+    q = Analysis.query.filter_by(user_id=u.id).order_by(Analysis.id.desc()).limit(200)
+    rows = [{"date": a.created_at.strftime("%Y-%m-%d %H:%M:%S"), "hash_a": a.hash_a, "hash_b": a.hash_b,
+             "verdict": a.verdict, "identical": a.identical, "discordant": a.discordant, "missing": a.missing,
+             "log10_lr": a.log10_lr, "p_value": a.p_value, "anomaly": a.anomaly} for a in q]
+    return jsonify(rows)
+
+@app.get("/health")
+def health():
+    return jsonify(status="ok")
+
+@app.get("/admin/audit")
+@login_required
+def admin_audit():
+    u = current_user()
+    if u.role != "admin": abort(403)
+    rows = Audit.query.order_by(Audit.id).all(); ok, prev = True, "0" * 64
+    for r in rows:
+        if r.prev_hash != prev or r.hash != _h(prev, r.user_id, r.action, r.created_at.isoformat()): ok = False; break
+        prev = r.hash
+    return render_template("audit.html", rows=rows[-100:][::-1], ok=ok, n=len(rows))
+
+@app.errorhandler(401)
+def _401(e): return redirect(url_for("login"))
+
+@app.cli.command("init-db")
+def init_db(): db.create_all(); click.echo("Base initialisée.")
+
+@app.cli.command("create-admin")
+@click.argument("email")
+def create_admin(email):
+    pw = click.prompt("Mot de passe", hide_input=True, confirmation_prompt=True)
+    if not strong(pw): raise click.ClickException("Mot de passe trop faible.")
+    db.session.add(User(email=email.lower(), pw_hash=bcrypt.generate_password_hash(pw).decode(), role="admin")); db.session.commit(); click.echo("Admin créé.")
+
+@app.cli.command("train-ml")
+def train_ml(): click.echo(json.dumps(ml.train(), indent=2, ensure_ascii=False))
+
+if __name__ == "__main__":
+    app.run(debug=False)
