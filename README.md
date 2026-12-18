@@ -3,6 +3,12 @@
 Plateforme pédagogique de vérification de concordance génétique entre deux profils STR (13 loci CODIS).
 Le logiciel n'analyse que des profils produits par un laboratoire : données synthétiques ou autorisées uniquement.
 
+## Accès public (lien partageable)
+Lien public actuel : https://cellid-ai-mamadou.loca.lt
+Si le lien ne répond plus, double-clique sur `DEMARRER_LIEN_PUBLIC.command` (ou exécute-le dans le Terminal). Il relance l’application et le tunnel avec le même sous-domaine.
+
+⚠️ Ce lien dépend de ton Mac : il fonctionne tant que ton Mac est allumé/connecté et que la fenêtre du tunnel reste ouverte. Pour une disponibilité 24h/24, déploie sur Render (`DEPLOIEMENT_RENDER.md`).
+
 ## Installation (MacBook + VS Code)
 ```bash
 brew install mysql && brew services start mysql
