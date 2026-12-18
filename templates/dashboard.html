@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block nav %}<nav><span class="mu">{{ user.email }}</span>{% if user.role=='admin' %}<a href="{{ url_for('admin_audit') }}">Journal d’audit</a>{% endif %}
+{% block nav %}<nav><span class="mu">{{ user.email }} ({{ user.role }})</span>{% if user.role=='admin' %}<a href="{{ url_for('admin_users') }}">Utilisateurs</a><a href="{{ url_for('admin_audit') }}">Journal d’audit</a>{% endif %}
 <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn s">Déconnexion</button></form></nav>{% endblock %}
 {% block body %}
 <div class="card"><h2>Importation des profils</h2><p class="mu">Une ligne par locus : <code>LOCUS,allèle1,allèle2</code></p>
@@ -7,7 +7,18 @@
 <div class="g2"><div><label for="ta">Échantillon A (joue)</label><textarea id="ta" maxlength="20000"></textarea></div><div><label for="tb">Échantillon B (autre tissu)</label><textarea id="tb" maxlength="20000"></textarea></div></div>
 <div id="errs"></div><div class="row"><button class="btn" id="go">Analyser</button></div></div>
 <div class="card" id="res" hidden><h2>Rapport</h2><div id="out"></div><div class="scroll"><table id="tbl"></table></div></div>
-<div class="card"><h2>Évaluation des modèles IA</h2><p class="mu">Métriques calculées sur un jeu de test indépendant (données synthétiques, bruit non vu à l'entraînement).</p><div id="metrics" class="mu">Chargement…</div></div>
+<div class="card"><h2>Évaluation des modèles IA</h2>
+<p class="mu">Métriques calculées sur un jeu de test indépendant (données synthétiques, bruit non vu à l'entraînement). Modèles : forêt aléatoire, arbre de décision, régression linéaire.</p>
+<div class="row" style="margin-bottom:8px"><button class="btn s" id="refreshMetrics">Rafraîchir les métriques</button>{% if user.role=='admin' %}<button class="btn s" id="trainMl">Ré-entraîner les modèles (admin)</button>{% endif %}</div>
+<div id="metrics" class="mu">Chargement…</div></div>
+{% if user.role=='admin' %}
+<div class="card"><h2>Administration & données (IA)</h2>
+<p class="mu">Jeu de fréquences alléliques utilisé par le moteur (les fréquences sont synthétiques/pédagogiques). Le changement est journalisé.</p>
+<div class="row"><label>Jeu de fréquences <select id="freqSet"></select></label><button class="btn s" id="applyFreq">Appliquer</button></div>
+<p class="mu" id="freqStatus"></p>
+<p class="mu">Limites fonctionnelles assumées : fréquences synthétiques codées (pas de données réelles), pas de validation sur données réelles autorisées depuis l'UI, pas de ROC graphique.</p>
+</div>
+{% endif %}
 <div class="card"><h2>Historique</h2><div class="row" style="margin-bottom:8px"><button class="btn s" id="exportCsv">Exporter CSV</button></div><div id="hist" class="mu"></div></div>
 <meta name="csrf" content="{{ csrf_token() }}">
 <script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='app.js') }}"></script>

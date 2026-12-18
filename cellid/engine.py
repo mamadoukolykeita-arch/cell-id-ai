@@ -9,11 +9,44 @@ L = {"CSF1PO": (6, 15, 12), "FGA": (17, 30, 23), "TH01": (5, 11, 9), "TPOX": (6,
 THETA = 0.01
 _D = (1 + THETA) * (1 + 2 * THETA)
 ALLELE = re.compile(r"^\d{1,2}(\.[1-3])?$")
-FQ = {}
-for _k, (_lo, _hi, _m) in L.items():
-    _a = list(range(_lo, _hi + 1)); _s = (_hi - _lo) / 4
-    _w = [math.exp(-((x - _m) ** 2) / (2 * _s * _s)) for x in _a]; _t = sum(_w)
-    FQ[_k] = (_a, [v / _t for v in _w])
+
+def _build_fq(mode="synthetic"):
+    fq = {}
+    for k, (lo, hi, m) in L.items():
+        a = list(range(lo, hi + 1))
+        if mode == "uniform":
+            w = [1.0 for _ in a]
+        elif mode == "conservative":
+            # plus plat (moins informatif) pour une estimation prudente
+            s = (hi - lo) / 2.5
+            w = [math.exp(-((x - m) ** 2) / (2 * s * s)) + 0.35 for x in a]
+        else:  # synthetic (défaut)
+            s = (hi - lo) / 4
+            w = [math.exp(-((x - m) ** 2) / (2 * s * s)) for x in a]
+        t = sum(w); fq[k] = (a, [v / t for v in w])
+    return fq
+
+FREQ_SETS = {
+    "synthetic": {"label": "Synthétique (démo)", "fq": _build_fq("synthetic")},
+    "uniform": {"label": "Uniforme (prudente)", "fq": _build_fq("uniform")},
+    "conservative": {"label": "Conservative (aplatie)", "fq": _build_fq("conservative")},
+}
+ACTIVE_FREQ_SET = "synthetic"
+FQ = FREQ_SETS[ACTIVE_FREQ_SET]["fq"]
+
+def set_freq_set(name):
+    global ACTIVE_FREQ_SET, FQ
+    if name not in FREQ_SETS:
+        raise ValueError("jeu de fréquences inconnu")
+    ACTIVE_FREQ_SET = name
+    FQ = FREQ_SETS[name]["fq"]
+    return name
+
+def get_freq_set():
+    return ACTIVE_FREQ_SET
+
+def list_freq_sets():
+    return [{"id": k, "label": v["label"], "active": k == ACTIVE_FREQ_SET} for k, v in FREQ_SETS.items()]
 
 def pf(k, x):
     a, p = FQ[k]; xi = math.floor(x)

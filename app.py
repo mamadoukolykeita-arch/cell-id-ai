@@ -20,6 +20,28 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict", SESSION_COOKIE_SECURE=https,
     PERMANENT_SESSION_LIFETIME=timedelta(minutes=20), MAX_CONTENT_LENGTH=100 * 1024)
 db = SQLAlchemy(app); bcrypt = Bcrypt(app); csrf = CSRFProtect(app)
+
+def ensure_schema():
+    # migrations légères pour SQLite/dev (create_all ne modifie pas les colonnes existantes)
+    db.create_all()
+    try:
+        cols = [r[1] for r in db.session.execute(db.text("PRAGMA table_info(users)")).fetchall()]
+        if cols and 'is_active' not in cols:
+            db.session.execute(db.text("ALTER TABLE users ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT 1"))
+            db.session.commit()
+    except Exception:
+        db.session.rollback()
+
+_schema_ready = False
+
+@app.before_request
+def _ensure_schema_once():
+    global _schema_ready
+    if _schema_ready:
+        return
+    ensure_schema()
+    _schema_ready = True
+
 limiter = Limiter(get_remote_address, app=app, default_limits=["200 per hour"], storage_uri="memory://")
 Talisman(app, force_https=https, content_security_policy={"default-src": "'self'", "style-src": "'self'", "script-src": "'self'"},
          content_security_policy_nonce_in=["script-src"], frame_options="DENY", referrer_policy="no-referrer")
@@ -32,6 +54,7 @@ class User(db.Model):
     role = db.Column(db.String(20), nullable=False, default="analyste")
     failed_attempts = db.Column(db.Integer, nullable=False, default=0)
     locked_until = db.Column(db.DateTime)
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 class Analysis(db.Model):
@@ -67,9 +90,19 @@ def login_required(f):
     from functools import wraps
     @wraps(f)
     def w(*a, **k):
-        if not current_user(): return redirect(url_for("login"))
+        u = current_user()
+        if not u: return redirect(url_for("login"))
+        if not u.is_active:
+            session.clear(); flash("Compte désactivé."); return redirect(url_for("login"))
         return f(*a, **k)
     return w
+
+def admin_required():
+    u = current_user()
+    if not u: abort(401)
+    if not u.is_active: abort(403)
+    if u.role != "admin": abort(403)
+    return u
 
 def strong(pw): return len(pw) >= 12 and re.search(r"[a-z]", pw) and re.search(r"[A-Z]", pw) and re.search(r"\d", pw)
 
@@ -96,7 +129,9 @@ def login():
     if request.method == "POST":
         email = request.form.get("email", "").strip().lower(); pw = request.form.get("password", "")
         u = User.query.filter_by(email=email).first(); now = datetime.utcnow()
-        if u and u.locked_until and u.locked_until > now: flash("Compte temporairement verrouillé.")
+        if u and not u.is_active:
+            log("connexion refusée (compte désactivé)", u.id); flash("Compte désactivé.")
+        elif u and u.locked_until and u.locked_until > now: flash("Compte temporairement verrouillé.")
         elif u and bcrypt.check_password_hash(u.pw_hash, pw):
             u.failed_attempts = 0; db.session.commit(); session.clear(); session.permanent = True; session["uid"] = u.id
             log("connexion", u.id); return redirect(url_for("home"))
@@ -147,11 +182,35 @@ def api_scenario():
     if kind not in ml.KINDS: abort(400)
     A, B = engine.scenario(kind, random.Random()); return jsonify(a=engine.to_text(A), b=engine.to_text(B))
 
+@app.post("/api/admin/train-ml")
+def api_admin_train_ml():
+    admin = admin_required()
+    metrics = ml.train()
+    log("entraînement modèles IA", admin.id)
+    return jsonify(metrics)
+
 @app.get("/api/metrics")
 def api_metrics():
     u = current_user()
     if not u: abort(401)
     return jsonify(ml.evaluate())
+
+@app.get("/api/freq-sets")
+def api_freq_sets():
+    u = current_user()
+    if not u: abort(401)
+    return jsonify(active=engine.get_freq_set(), sets=engine.list_freq_sets())
+
+@app.post("/api/freq-sets")
+def api_freq_set_select():
+    admin = admin_required()
+    name = ((request.get_json(silent=True) or {}).get("name") or "").strip()
+    try:
+        engine.set_freq_set(name)
+    except ValueError:
+        abort(400)
+    log(f"jeu de fréquences -> {name}", admin.id)
+    return jsonify(active=engine.get_freq_set(), sets=engine.list_freq_sets())
 
 @app.get("/api/me")
 def api_me():
@@ -173,22 +232,76 @@ def api_export():
 def health():
     return jsonify(status="ok")
 
-@app.get("/admin/audit")
-@login_required
-def admin_audit():
-    u = current_user()
-    if u.role != "admin": abort(403)
+def _audit_rows():
     rows = Audit.query.order_by(Audit.id).all(); ok, prev = True, "0" * 64
     for r in rows:
         if r.prev_hash != prev or r.hash != _h(prev, r.user_id, r.action, r.created_at.isoformat()): ok = False; break
         prev = r.hash
+    return rows, ok
+
+@app.get("/admin/audit")
+@login_required
+def admin_audit():
+    admin_required()
+    rows, ok = _audit_rows()
     return render_template("audit.html", rows=rows[-100:][::-1], ok=ok, n=len(rows))
+
+@app.get("/admin/audit/export")
+@login_required
+def admin_audit_export():
+    admin_required()
+    rows, ok = _audit_rows()
+    out = [{"date": r.created_at.strftime("%Y-%m-%d %H:%M:%S"), "user_id": r.user_id, "action": r.action, "prev_hash": r.prev_hash, "hash": r.hash} for r in rows]
+    return jsonify(chain_valid=ok, count=len(out), rows=out)
+
+@app.get("/admin/users")
+@login_required
+def admin_users():
+    admin_required()
+    users = User.query.order_by(User.id.desc()).all()
+    return render_template("admin_users.html", users=users)
+
+@app.post("/admin/users/<int:uid>/role")
+@login_required
+def admin_user_role(uid):
+    admin = admin_required()
+    u = db.session.get(User, uid) or abort(404)
+    role = request.form.get("role", "")
+    if role not in ("admin", "analyste"): abort(400)
+    if u.id == admin.id and role != "admin":
+        flash("Vous ne pouvez pas retirer votre propre rôle admin."); return redirect(url_for("admin_users"))
+    u.role = role; db.session.commit(); log(f"role {u.email}->{role}", admin.id)
+    flash("Rôle mis à jour."); return redirect(url_for("admin_users"))
+
+@app.post("/admin/users/<int:uid>/toggle")
+@login_required
+def admin_user_toggle(uid):
+    admin = admin_required()
+    u = db.session.get(User, uid) or abort(404)
+    if u.id == admin.id:
+        flash("Vous ne pouvez pas désactiver votre propre compte."); return redirect(url_for("admin_users"))
+    u.is_active = not bool(u.is_active)
+    if u.is_active: u.failed_attempts = 0; u.locked_until = None
+    db.session.commit(); log(f"{'activation' if u.is_active else 'désactivation'} {u.email}", admin.id)
+    flash("Statut mis à jour."); return redirect(url_for("admin_users"))
+
+@app.post("/admin/users/<int:uid>/reset-password")
+@login_required
+def admin_user_reset_password(uid):
+    admin = admin_required()
+    u = db.session.get(User, uid) or abort(404)
+    pw = request.form.get("password", "")
+    if not strong(pw):
+        flash("Mot de passe : 12 caractères min., majuscule, minuscule et chiffre."); return redirect(url_for("admin_users"))
+    u.pw_hash = bcrypt.generate_password_hash(pw).decode(); u.failed_attempts = 0; u.locked_until = None
+    db.session.commit(); log(f"réinitialisation mot de passe {u.email}", admin.id)
+    flash(f"Mot de passe réinitialisé pour {u.email}."); return redirect(url_for("admin_users"))
 
 @app.errorhandler(401)
 def _401(e): return redirect(url_for("login"))
 
 @app.cli.command("init-db")
-def init_db(): db.create_all(); click.echo("Base initialisée.")
+def init_db(): ensure_schema(); click.echo("Base initialisée.")
 
 @app.cli.command("create-admin")
 @click.argument("email")
