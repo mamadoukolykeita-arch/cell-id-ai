@@ -14,10 +14,10 @@ else
   echo "Application locale déjà active."
 fi
 
-echo "Lien public : https://cellid-ai-mamadou.loca.lt"
+echo "Lien public : https://cellid-ai-mamadou-final.loca.lt"
 echo "Si une page 'Click to continue' apparaît, cliquez dessus."
 echo "Gardez cette fenêtre ouverte tant que vous voulez que le lien fonctionne."
 echo ""
 
-pkill -f "localtunnel --port 5001 --subdomain cellid-ai-mamadou" >/dev/null 2>&1 || true
-npx -y localtunnel --port 5001 --subdomain cellid-ai-mamadou
+pkill -f "localtunnel --port 5001 --subdomain cellid-ai-mamadou-final" >/dev/null 2>&1 || true
+npx -y localtunnel --port 5001 --subdomain cellid-ai-mamadou-final
