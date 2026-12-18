@@ -1,7 +1,34 @@
-{% extends "base.html" %}{% block body %}
-<form method="post" class="card gate"><h2>{{ 'Créer un compte' if mode=='register' else 'Connexion' }}</h2>
-<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-<label>E-mail<input name="email" type="email" required maxlength="190" autocomplete="username"></label>
-<label>Mot de passe<input name="password" type="password" required minlength="{{ 12 if mode=='register' else 1 }}" autocomplete="{{ 'new-password' if mode=='register' else 'current-password' }}"></label>
-<button class="btn">{{ 'S’inscrire' if mode=='register' else 'Se connecter' }}</button>
-<p class="mu">{% if mode=='login' %}<a href="{{ url_for('register') }}">Créer un compte</a>{% else %}<a href="{{ url_for('login') }}">Déjà inscrit ?</a>{% endif %}</p></form>{% endblock %}
+{% extends "base.html" %}
+{% block body %}
+<div class="auth-wrap">
+  <section class="hero card">
+    <div class="hero-copy">
+      <p class="eyebrow">Plateforme pédagogique sécurisée</p>
+      <h2 class="hero-title">Analyse de concordance <span>génétique STR</span></h2>
+      <p class="hero-text">CELL-ID AI compare deux profils STR, calcule le LR, la p-valeur, l’indice d’anomalie et affiche des métriques IA (forêt aléatoire, arbre de décision, régression linéaire).</p>
+      <div class="hero-badges">
+        <span class="badge">13 loci CODIS</span>
+        <span class="badge">IA explicable</span>
+        <span class="badge">Audit sécurisé</span>
+        <span class="badge">PWA installable</span>
+      </div>
+      <div class="hero-visual">
+        <img src="{{ url_for('static', filename='hero-dna.svg') }}" alt="Illustration ADN futuriste" class="hero-img">
+      </div>
+      <p class="mu">Usage pédagogique uniquement · données synthétiques ou autorisées.</p>
+    </div>
+  </section>
+
+  <form method="post" class="card gate auth-card">
+    <p class="eyebrow">{{ 'Nouveau compte' if mode=='register' else 'Espace sécurisé' }}</p>
+    <h2>{{ 'Créer un compte' if mode=='register' else 'Connexion' }}</h2>
+    <p class="mu">{{ 'Crée ton compte pour accéder au tableau de bord.' if mode=='register' else 'Connecte-toi pour lancer une analyse.' }}</p>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>E-mail<input name="email" type="email" required maxlength="190" autocomplete="username" placeholder="nom@exemple.com"></label>
+    <label>Mot de passe<input name="password" type="password" required minlength="{{ 12 if mode=='register' else 1 }}" autocomplete="{{ 'new-password' if mode=='register' else 'current-password' }}" placeholder="{{ '12 caractères min.' if mode=='register' else 'Votre mot de passe' }}"></label>
+    {% if mode=='register' %}<p class="mu small">12 caractères min. avec majuscule, minuscule et chiffre.</p>{% endif %}
+    <button class="btn btn-full">{{ 'S’inscrire' if mode=='register' else 'Se connecter' }}</button>
+    <p class="mu switch">{% if mode=='login' %}Pas de compte ? <a href="{{ url_for('register') }}">Créer un compte</a>{% else %}Déjà inscrit ? <a href="{{ url_for('login') }}">Se connecter</a>{% endif %}</p>
+  </form>
+</div>
+{% endblock %}

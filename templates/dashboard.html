@@ -2,6 +2,14 @@
 {% block nav %}<nav><span class="mu">{{ user.email }} ({{ user.role }})</span>{% if user.role=='admin' %}<a href="{{ url_for('admin_users') }}">Utilisateurs</a><a href="{{ url_for('admin_audit') }}">Journal d’audit</a>{% endif %}
 <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn s">Déconnexion</button></form></nav>{% endblock %}
 {% block body %}
+<div class="card dash-hero">
+  <div class="hero-copy">
+    <p class="eyebrow">Tableau de bord</p>
+    <h2 class="hero-title" style="font-size:30px;margin-bottom:6px">Bienvenue sur <span>CELL-ID AI</span></h2>
+    <p class="mu">Analyse STR, métriques IA, audit sécurisé et interface installable.</p>
+  </div>
+  <img src="{{ url_for('static', filename='hero-dna.svg') }}" alt="Illustration ADN" class="hero-img">
+</div>
 <div class="card"><h2>Importation des profils</h2><p class="mu">Une ligne par locus : <code>LOCUS,allèle1,allèle2</code> · ou utilisez un scénario de démonstration ci-dessous.</p>
 <div class="row"><button class="btn s" data-sc="same">Même personne</button><button class="btn s" data-sc="mosaic">Mosaïcisme</button><button class="btn s" data-sc="diff">Différentes</button><button class="btn s" data-sc="poor">Faible qualité</button></div>
 <div class="g2"><div><label for="ta">Échantillon A (joue)</label><textarea id="ta" maxlength="20000"></textarea></div><div><label for="tb">Échantillon B (autre tissu)</label><textarea id="tb" maxlength="20000"></textarea></div></div>
