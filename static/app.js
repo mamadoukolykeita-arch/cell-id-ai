@@ -60,6 +60,12 @@ $('#go').onclick = async () => {
   $('#res').hidden = false; const o = $('#out'); o.textContent = '';
   const v = el('div', 'verdict'); v.appendChild(el('b', '', d.verdict)); o.appendChild(v);
   const c = d.counts;
+  const kp = el('div','kpis');
+  kp.appendChild(el('div','kpi','')); kp.lastChild.appendChild(el('b','', `${c.identical}/13`)); kp.lastChild.appendChild(el('span','','Loci identiques'));
+  kp.appendChild(el('div','kpi','')); kp.lastChild.appendChild(el('b','', String(d.log10_lr))); kp.lastChild.appendChild(el('span','','log10 LR cumulé'));
+  kp.appendChild(el('div','kpi','')); kp.lastChild.appendChild(el('b','', d.p_value < 0.001 ? '< 0,001' : d.p_value.toFixed(3))); kp.lastChild.appendChild(el('span','','p-valeur (simulation)'));
+  kp.appendChild(el('div','kpi','')); kp.lastChild.appendChild(el('b','', String(d.anomaly))); kp.lastChild.appendChild(el('span','','Indice d’anomalie /100'));
+  o.appendChild(kp);
   [`Loci identiques : ${c.identical}/13 · partiels : ${c.partial} · discordants : ${c.discordant} · manquants : ${c.missing}`,
    `log10 LR cumulé : ${d.log10_lr} · p-valeur (simulation) : ${d.p_value < 0.001 ? '< 0,001' : d.p_value.toFixed(3)}`,
    `Indice d’anomalie : ${d.anomaly}/100`,

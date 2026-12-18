@@ -43,8 +43,10 @@ def _ensure_schema_once():
     _schema_ready = True
 
 limiter = Limiter(get_remote_address, app=app, default_limits=["200 per hour"], storage_uri="memory://")
-Talisman(app, force_https=https, content_security_policy={"default-src": "'self'", "style-src": "'self'", "script-src": "'self'"},
-         content_security_policy_nonce_in=["script-src"], frame_options="DENY", referrer_policy="no-referrer")
+Talisman(app, force_https=https, content_security_policy={
+             "default-src": "'self'", "style-src": "'self' 'unsafe-inline'", "script-src": "'self'",
+             "img-src": "'self' data:", "manifest-src": "'self'", "connect-src": "'self'",
+         }, content_security_policy_nonce_in=["script-src"], frame_options="DENY", referrer_policy="no-referrer")
 
 class User(db.Model):
     __tablename__ = "users"
@@ -227,6 +229,17 @@ def api_export():
              "verdict": a.verdict, "identical": a.identical, "discordant": a.discordant, "missing": a.missing,
              "log10_lr": a.log10_lr, "p_value": a.p_value, "anomaly": a.anomaly} for a in q]
     return jsonify(rows)
+
+@app.get("/manifest.webmanifest")
+def manifest():
+    return app.send_static_file("manifest.webmanifest")
+
+@app.get("/sw.js")
+def service_worker():
+    resp = app.send_static_file("sw.js")
+    resp.headers["Cache-Control"] = "no-cache"
+    resp.headers["Service-Worker-Allowed"] = "/"
+    return resp
 
 @app.get("/health")
 def health():

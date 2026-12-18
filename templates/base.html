@@ -1,5 +1,21 @@
-<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CELL-ID AI</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
-<body><header><div class="hd"><h1>CELL-ID <b>AI</b></h1><p>Vérification de concordance génétique · données synthétiques ou autorisées</p></div>
-{% block nav %}{% endblock %}</header><main>{% with m = get_flashed_messages() %}{% for x in m %}<div class="card err">{{ x }}</div>{% endfor %}{% endwith %}
-{% block body %}{% endblock %}</main></body></html>
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>CELL-ID AI</title>
+<meta name="theme-color" content="#0ea5a4">
+<meta name="description" content="CELL-ID AI — vérification pédagogique de concordance génétique STR.">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/static/icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
+<body>
+<div class="bg" aria-hidden="true"><span class="orb o1"></span><span class="orb o2"></span><span class="orb o3"></span><span class="grid"></span></div>
+<header><div class="hd">
+  <div class="brand"><div class="mark"><span>⌬</span></div><div><h1>CELL-ID <b>AI</b></h1><p>Vérification de concordance génétique · laboratoire pédagogique</p></div></div>
+  {% block nav %}{% endblock %}
+</div></header>
+<main>{% with m = get_flashed_messages() %}{% for x in m %}<div class="card err">{{ x }}</div>{% endfor %}{% endwith %}
+{% block body %}{% endblock %}</main>
+<button id="installBtn" class="btn install" hidden>Installer l’application</button>
+<script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='pwa.js') }}"></script>
+</body></html>
