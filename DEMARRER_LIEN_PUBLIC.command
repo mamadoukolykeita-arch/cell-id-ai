@@ -1,7 +1,6 @@
 #!/bin/zsh
-# Démarre l'application CELL-ID AI et ouvre le lien public avec un sous-domaine fixe.
+# Démarre l'application CELL-ID AI et son lien public (Cloudflare).
 # À utiliser quand le lien ne répond plus (Mac redémarré, tunnel fermé, etc.).
-
 cd "$(dirname "$0")" || exit 1
 
 echo "=== CELL-ID AI : lien public ==="
@@ -14,10 +13,6 @@ else
   echo "Application locale déjà active."
 fi
 
-echo "Lien public : https://cellid-ai-mamadou-final.loca.lt"
-echo "Si une page 'Click to continue' apparaît, cliquez dessus."
-echo "Gardez cette fenêtre ouverte tant que vous voulez que le lien fonctionne."
-echo ""
-
-pkill -f "localtunnel --port 5001 --subdomain cellid-ai-mamadou-final" >/dev/null 2>&1 || true
-npx -y localtunnel --port 5001 --subdomain cellid-ai-mamadou-final
+chmod +x cellid_tunnel.sh
+pkill -f "cloudflared tunnel --url http://127.0.0.1:5001" >/dev/null 2>&1 || true
+./cellid_tunnel.sh

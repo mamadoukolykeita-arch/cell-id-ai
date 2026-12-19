@@ -14,7 +14,7 @@
   <div class="brand"><div class="mark"><span>⌬</span></div><div><h1>CELL-ID <b>AI</b></h1><p>Vérification de concordance génétique · laboratoire pédagogique</p></div></div>
   {% block nav %}{% endblock %}
 </div></header>
-<main>{% with m = get_flashed_messages() %}{% for x in m %}<div class="card err">{{ x }}</div>{% endfor %}{% endwith %}
+<main>{% with m = get_flashed_messages(with_categories=true) %}{% for cat, x in m %}<div class="card {{ cat }}">{{ x }}</div>{% endfor %}{% endwith %}
 {% block body %}{% endblock %}</main>
 <button id="installBtn" class="btn install" hidden>Installer l’application</button>
 <script nonce="{{ csp_nonce() }}" src="{{ url_for('static', filename='pwa.js') }}"></script>

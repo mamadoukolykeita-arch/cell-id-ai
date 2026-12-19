@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="card gate auth-card narrow">
+  <p class="eyebrow">Lien sécurisé</p>
+  <h2>Nouveau mot de passe</h2>
+  <p class="mu">Choisis un mot de passe de 12 caractères minimum avec une majuscule, une minuscule et un chiffre.</p>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Nouveau mot de passe<input name="password" type="password" required minlength="12" autocomplete="new-password"></label>
+    <label>Confirmer le mot de passe<input name="confirm_password" type="password" required minlength="12" autocomplete="new-password"></label>
+    <button class="btn btn-full">Mettre à jour</button>
+  </form>
+  <p class="mu switch"><a href="{{ url_for('forgot_password') }}">Demander un autre lien</a></p>
+</div>
+{% endblock %}

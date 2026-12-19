@@ -3,7 +3,43 @@ const $ = s => document.querySelector(s);
 const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
 const post = (u, b) => fetch(u, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf}, body: JSON.stringify(b)});
 document.querySelectorAll('[data-sc]').forEach(b => b.onclick = async () => { const r = await post('/api/scenario', {kind: b.dataset.sc}); if (r.ok) { const d = await r.json(); $('#ta').value = d.a; $('#tb').value = d.b; } });
-async function history() { const h = $('#hist'); h.textContent = ''; const r = await fetch('/api/history'); if (!r.ok) return; (await r.json()).forEach(a => h.appendChild(el('div', '', `${a.date} · ${a.verdict} · log10 LR ${a.lr}`))); }
+async function history() {
+  const h = $('#hist'); h.textContent = '';
+  const r = await fetch('/api/history'); if (!r.ok) return;
+  (await r.json()).forEach(a => {
+    const line = el('div', 'hist-row');
+    line.appendChild(el('span', '', `${a.date} · ${a.verdict} · log10 LR ${a.lr}`));
+    const pdf = el('a', '', 'PDF'); pdf.href = '/api/report/' + a.id;
+    pdf.title = 'Télécharger le rapport PDF'; line.appendChild(pdf);
+    h.appendChild(line);
+  });
+}
+
+async function importFile(file, target) {
+  const st = $('#importStatus'); if (!file || !st) return;
+  st.textContent = 'Import en cours…';
+  const fd = new FormData(); fd.append('file', file);
+  const r = await fetch('/api/import', {method: 'POST', headers: {'X-CSRFToken': csrf}, body: fd});
+  const d = await r.json();
+  if (!r.ok) { st.textContent = (d.errors || ['Import impossible.']).join(' · '); return; }
+  $(target).value = d.text;
+  st.textContent = `${d.loci} loci importés dans l’échantillon ${target === '#ta' ? 'A' : 'B'}.`;
+}
+const fa = $('#fileA'); if (fa) fa.onchange = () => importFile(fa.files[0], '#ta');
+const fb = $('#fileB'); if (fb) fb.onchange = () => importFile(fb.files[0], '#tb');
+
+async function loadCharts() {
+  const box = $('#charts'); if (!box) return;
+  const r = await fetch('/api/charts');
+  if (!r.ok) { box.textContent = 'Graphiques indisponibles.'; return; }
+  const d = await r.json(); box.textContent = '';
+  [['Courbes ROC (un contre tous)', d.roc], ['Métriques des modèles', d.bars], ['Matrice de confusion', d.confusion]].forEach(([title, src]) => {
+    if (!src) return;
+    const fig = el('figure'); const img = el('img');
+    img.src = src; img.alt = title; fig.appendChild(img);
+    fig.appendChild(el('figcaption', '', title)); box.appendChild(fig);
+  });
+}
 
 function renderConfusion(container, title, cm) {
   if (!cm || !cm.labels) return;
@@ -58,6 +94,7 @@ $('#go').onclick = async () => {
   const r = await post('/api/analyze', {a: $('#ta').value, b: $('#tb').value}); const d = await r.json();
   if (!r.ok) { (d.errors || ['Erreur.']).forEach(e => eb.appendChild(el('div', 'err', e))); return; }
   $('#res').hidden = false; const o = $('#out'); o.textContent = '';
+  const pdf = $('#dlPdf'); if (pdf && d.id) { pdf.hidden = false; pdf.href = '/api/report/' + d.id; }
   const v = el('div', 'verdict'); v.appendChild(el('b', '', d.verdict)); o.appendChild(v);
   const c = d.counts;
   const kp = el('div','kpis');
@@ -115,3 +152,4 @@ const af = document.getElementById('applyFreq'); if (af) af.onclick = async () =
 history();
 loadMetrics();
 loadFreqSets();
+loadCharts();

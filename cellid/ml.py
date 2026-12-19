@@ -11,7 +11,7 @@ from sklearn.tree import DecisionTreeClassifier
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import (
     confusion_matrix, accuracy_score, precision_recall_fscore_support,
-    mean_absolute_error, mean_squared_error, r2_score,
+    mean_absolute_error, mean_squared_error, r2_score, roc_curve, auc,
 )
 from . import engine
 
@@ -161,3 +161,29 @@ def evaluate():
         pred = np.clip(reg.predict(Xte), 0, 100)
         out["regression"]["linear_regression"] = {"target": "anomaly_score", **_regression_metrics(yte_r, pred)}
     return out
+
+def visualization_data():
+    """Données pour les graphiques : ROC (un contre tous), barres de métriques, matrice de confusion."""
+    m = _load()
+    classes = list(m["classes"])
+    Xte, yte, _ = dataset(1500, 999, 0.08)
+    proba = m["rf"].predict_proba(Xte)
+    roc = []
+    for i, cls in enumerate(classes):
+        ybin = (yte == cls).astype(int)
+        if 0 < ybin.sum() < len(ybin):
+            fpr, tpr, _ = roc_curve(ybin, proba[:, i])
+            step = max(1, len(fpr) // 120)
+            fx, tx = [round(float(v), 3) for v in fpr[::step]], [round(float(v), 3) for v in tpr[::step]]
+            if not fx or fx[-1] != 1.0:
+                fx.append(1.0); tx.append(1.0)
+            roc.append({"class": cls, "auc": round(float(auc(fpr, tpr)), 3), "fpr": fx, "tpr": tx})
+    ev = evaluate()
+    bars = []
+    for name, key in (("Forêt aléatoire", "random_forest"), ("Arbre de décision", "decision_tree")):
+        mm = ev["classification"].get(key)
+        if mm:
+            bars.append({"name": name, "accuracy": mm["accuracy"], "precision": mm["precision_macro"],
+                         "recall": mm["recall_macro"], "f1": mm["f1_macro"]})
+    return {"roc": roc, "bars": bars,
+            "confusion": ev["classification"].get("random_forest", {}).get("confusion_matrix")}

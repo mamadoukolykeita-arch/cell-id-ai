@@ -28,7 +28,7 @@
     <label>Mot de passe<input name="password" type="password" required minlength="{{ 12 if mode=='register' else 1 }}" autocomplete="{{ 'new-password' if mode=='register' else 'current-password' }}" placeholder="{{ '12 caractères min.' if mode=='register' else 'Votre mot de passe' }}"></label>
     {% if mode=='register' %}<p class="mu small">12 caractères min. avec majuscule, minuscule et chiffre.</p>{% endif %}
     <button class="btn btn-full">{{ 'S’inscrire' if mode=='register' else 'Se connecter' }}</button>
-    <p class="mu switch">{% if mode=='login' %}Pas de compte ? <a href="{{ url_for('register') }}">Créer un compte</a>{% else %}Déjà inscrit ? <a href="{{ url_for('login') }}">Se connecter</a>{% endif %}</p>
+    <p class="mu switch">{% if mode=='login' %}Pas de compte ? <a href="{{ url_for('register') }}">Créer un compte</a> · <a href="{{ url_for('forgot_password') }}">Mot de passe oublié ?</a>{% else %}Déjà inscrit ? <a href="{{ url_for('login') }}">Se connecter</a>{% endif %}</p>
   </form>
 </div>
 {% endblock %}

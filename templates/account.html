@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block nav %}<nav><a href="{{ url_for('home') }}">Tableau de bord</a></nav>{% endblock %}
+{% block body %}
+<div class="card dash-hero">
+  <div class="hero-copy">
+    <p class="eyebrow">Espace personnel</p>
+    <h2 class="hero-title" style="font-size:30px;margin-bottom:6px">Mon <span>compte</span></h2>
+    <p class="mu">Gère ton adresse e-mail et ton mot de passe. Tes modifications sont journalisées.</p>
+  </div>
+  <img src="{{ url_for('static', filename='hero-dna.svg') }}" alt="Illustration ADN" class="hero-img">
+</div>
+<div class="g2">
+  <form method="post" class="card gate">
+    <p class="eyebrow">Sécurité</p>
+    <h2>Modifier mes identifiants</h2>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>E-mail<input name="email" type="email" required maxlength="190" autocomplete="username" value="{{ user.email }}"></label>
+    <label>Mot de passe actuel<input name="current_password" type="password" required autocomplete="current-password"></label>
+    <label>Nouveau mot de passe <span class="mu small">(laisser vide pour ne pas changer)</span><input name="new_password" type="password" minlength="12" autocomplete="new-password"></label>
+    <label>Confirmer le nouveau mot de passe<input name="confirm_password" type="password" minlength="12" autocomplete="new-password"></label>
+    <p class="mu small">12 caractères min. avec majuscule, minuscule et chiffre.</p>
+    <button class="btn btn-full">Enregistrer les modifications</button>
+  </form>
+  <div class="card">
+    <p class="eyebrow">Vue d’ensemble</p>
+    <h2>Mon activité</h2>
+    <div class="kpis">
+      <div class="kpi"><b>{{ user.role }}</b><span>Rôle</span></div>
+      <div class="kpi"><b>{{ n }}</b><span>Analyses enregistrées</span></div>
+      <div class="kpi"><b>{{ user.created_at.strftime('%d/%m/%Y') if user.created_at else '—' }}</b><span>Membre depuis</span></div>
+      <div class="kpi"><b>{{ 'Actif' if user.is_active else 'Inactif' }}</b><span>Statut</span></div>
+    </div>
+    <p class="mu">Tes profils BRUTS ne sont jamais stockés : seules les empreintes SHA-256 et les métriques sont conservées.</p>
+    <p class="mu switch"><a href="{{ url_for('home') }}">← Retour au tableau de bord</a></p>
+  </div>
+</div>
+{% endblock %}

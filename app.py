@@ -1,8 +1,9 @@
 """CELL-ID AI : application Flask sécurisée. Lancer : flask --app app init-db && flask --app app run"""
-import os, re, json, hashlib, random, click
+import os, re, json, hashlib, random, secrets, smtplib, io, click
 from datetime import datetime, timedelta
+from email.message import EmailMessage
 from dotenv import load_dotenv
-from flask import Flask, render_template, request, redirect, url_for, session, jsonify, abort, flash
+from flask import Flask, render_template, request, redirect, url_for, session, jsonify, abort, flash, send_file
 from flask_sqlalchemy import SQLAlchemy
 from flask_bcrypt import Bcrypt
 from flask_wtf.csrf import CSRFProtect
@@ -28,6 +29,10 @@ def ensure_schema():
         cols = [r[1] for r in db.session.execute(db.text("PRAGMA table_info(users)")).fetchall()]
         if cols and 'is_active' not in cols:
             db.session.execute(db.text("ALTER TABLE users ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT 1"))
+            db.session.commit()
+        acols = [r[1] for r in db.session.execute(db.text("PRAGMA table_info(analyses)")).fetchall()]
+        if acols and 'rows_json' not in acols:
+            db.session.execute(db.text("ALTER TABLE analyses ADD COLUMN rows_json TEXT"))
             db.session.commit()
     except Exception:
         db.session.rollback()
@@ -66,7 +71,16 @@ class Analysis(db.Model):
     hash_a = db.Column(db.String(64)); hash_b = db.Column(db.String(64))
     verdict = db.Column(db.String(120)); identical = db.Column(db.Integer); discordant = db.Column(db.Integer)
     missing = db.Column(db.Integer); log10_lr = db.Column(db.Float); p_value = db.Column(db.Float)
-    anomaly = db.Column(db.Integer); ml_json = db.Column(db.Text)
+    anomaly = db.Column(db.Integer); ml_json = db.Column(db.Text); rows_json = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
+class PasswordReset(db.Model):
+    __tablename__ = "password_resets"
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    token_hash = db.Column(db.String(64), unique=True, nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    used_at = db.Column(db.DateTime)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 class Audit(db.Model):
@@ -108,6 +122,34 @@ def admin_required():
 
 def strong(pw): return len(pw) >= 12 and re.search(r"[a-z]", pw) and re.search(r"[A-Z]", pw) and re.search(r"\d", pw)
 
+EMAIL_RE = re.compile(r"[^@\s]{1,64}@[^@\s]{1,120}\.[a-z]{2,}")
+
+def send_mail(to, subject, body):
+    """Envoi SMTP optionnel. Sans configuration, renvoie False (lien affiché à l'écran en mode démo)."""
+    host = os.getenv("SMTP_HOST")
+    if not host:
+        return False
+    port = int(os.getenv("SMTP_PORT", "587"))
+    user, pwd = os.getenv("SMTP_USER", ""), os.getenv("SMTP_PASS", "")
+    sender = os.getenv("SMTP_FROM") or user or "no-reply@cellid.local"
+    msg = EmailMessage()
+    msg["Subject"] = subject; msg["From"] = sender; msg["To"] = to
+    msg.set_content(body)
+    try:
+        if os.getenv("SMTP_SSL", "0") == "1":
+            with smtplib.SMTP_SSL(host, port, timeout=10) as s:
+                if user: s.login(user, pwd)
+                s.send_message(msg)
+        else:
+            with smtplib.SMTP(host, port, timeout=10) as s:
+                s.starttls()
+                if user: s.login(user, pwd)
+                s.send_message(msg)
+        return True
+    except Exception as e:
+        app.logger.warning("SMTP indisponible : %s", e)
+        return False
+
 @app.route("/")
 @login_required
 def home(): return render_template("dashboard.html", user=current_user())
@@ -117,7 +159,7 @@ def home(): return render_template("dashboard.html", user=current_user())
 def register():
     if request.method == "POST":
         email = request.form.get("email", "").strip().lower(); pw = request.form.get("password", "")
-        if not re.fullmatch(r"[^@\s]{1,64}@[^@\s]{1,120}\.[a-z]{2,}", email): flash("E-mail invalide.")
+        if not EMAIL_RE.fullmatch(email): flash("E-mail invalide.")
         elif not strong(pw): flash("Mot de passe : 12 caractères min., majuscule, minuscule et chiffre.")
         elif User.query.filter_by(email=email).first(): flash("Inscription impossible avec ces informations.")
         else:
@@ -151,6 +193,76 @@ def logout():
     if u: log("déconnexion", u.id)
     session.clear(); return redirect(url_for("login"))
 
+@app.route("/forgot-password", methods=["GET", "POST"])
+@limiter.limit("5 per hour", methods=["POST"])
+def forgot_password():
+    if request.method == "POST":
+        email = request.form.get("email", "").strip().lower()
+        u = User.query.filter_by(email=email).first()
+        if u:
+            token = secrets.token_urlsafe(32)
+            rec = PasswordReset(user_id=u.id, token_hash=hashlib.sha256(token.encode()).hexdigest(),
+                                expires_at=datetime.utcnow() + timedelta(minutes=30))
+            db.session.add(rec); db.session.commit()
+            link = url_for("reset_password", token=token, _external=True)
+            body = f"Bonjour,\n\nRéinitialisez votre mot de passe CELL-ID AI avec ce lien :\n{link}\n\nCe lien expire dans 30 minutes. Si vous n'êtes pas à l'origine de cette demande, ignorez cet e-mail."
+            if send_mail(email, "CELL-ID AI — Réinitialisation du mot de passe", body):
+                flash("Si le compte existe, un lien de réinitialisation a été envoyé par e-mail.", "ok")
+            else:
+                app.logger.warning("[DEMO] Lien de réinitialisation pour %s : %s", email, link)
+                flash(f"Mode démonstration (aucun e-mail configuré) — lien valable 30 min : {link}", "ok")
+        else:
+            flash("Si le compte existe, un lien de réinitialisation a été envoyé par e-mail.", "ok")
+        return redirect(url_for("forgot_password"))
+    return render_template("forgot.html")
+
+@app.route("/reset-password/<token>", methods=["GET", "POST"])
+@limiter.limit("20 per hour", methods=["POST"])
+def reset_password(token):
+    h = hashlib.sha256(token.encode()).hexdigest()
+    rec = PasswordReset.query.filter_by(token_hash=h, used_at=None).first()
+    if not rec or rec.expires_at < datetime.utcnow():
+        flash("Lien invalide ou expiré. Demandez-en un nouveau.")
+        return redirect(url_for("forgot_password"))
+    if request.method == "POST":
+        pw = request.form.get("password", "")
+        if not strong(pw):
+            flash("Mot de passe : 12 caractères min., majuscule, minuscule et chiffre.")
+        elif pw != request.form.get("confirm_password", ""):
+            flash("Les deux mots de passe ne correspondent pas.")
+        else:
+            u = db.session.get(User, rec.user_id)
+            u.pw_hash = bcrypt.generate_password_hash(pw).decode()
+            u.failed_attempts = 0; u.locked_until = None; rec.used_at = datetime.utcnow()
+            for other in PasswordReset.query.filter_by(user_id=u.id, used_at=None):
+                other.used_at = rec.used_at
+            db.session.commit(); log("mot de passe réinitialisé par lien", u.id)
+            flash("Mot de passe mis à jour. Connecte-toi avec le nouveau.", "ok")
+            return redirect(url_for("login"))
+    return render_template("reset.html", token=token)
+
+@app.route("/account", methods=["GET", "POST"])
+@login_required
+def account():
+    u = current_user()
+    if request.method == "POST":
+        cur = request.form.get("current_password", "")
+        new = request.form.get("new_password", "")
+        conf = request.form.get("confirm_password", "")
+        email = request.form.get("email", "").strip().lower()
+        if not bcrypt.check_password_hash(u.pw_hash, cur): flash("Mot de passe actuel incorrect.")
+        elif not EMAIL_RE.fullmatch(email): flash("E-mail invalide.")
+        elif email != u.email and User.query.filter_by(email=email).first(): flash("Cet e-mail est déjà utilisé.")
+        elif new and not strong(new): flash("Nouveau mot de passe : 12 caractères min., majuscule, minuscule et chiffre.")
+        elif new and new != conf: flash("Les deux nouveaux mots de passe ne correspondent pas.")
+        else:
+            old = u.email; u.email = email
+            if new: u.pw_hash = bcrypt.generate_password_hash(new).decode()
+            db.session.commit(); log(f"compte mis à jour ({old} -> {email})", u.id)
+            flash("Compte mis à jour.", "ok"); return redirect(url_for("account"))
+    n = Analysis.query.filter_by(user_id=u.id).count()
+    return render_template("account.html", user=u, n=n)
+
 @app.post("/api/analyze")
 @limiter.limit("30 per hour")
 def api_analyze():
@@ -164,10 +276,11 @@ def api_analyze():
     r = engine.analyze(engine.compare(A, B), random.Random()); ml_res = ml.predict(r["counts"]); ml_models = ml.predict_all(r["counts"])
     ha, hb = (hashlib.sha256(t.encode()).hexdigest() for t in (ta, tb))
     c = r["counts"]
-    db.session.add(Analysis(user_id=u.id, hash_a=ha, hash_b=hb, verdict=r["verdict"], identical=c["identical"], discordant=c["discordant"],
-                            missing=c["missing"], log10_lr=r["log10_lr"], p_value=r["p_value"], anomaly=r["anomaly"], ml_json=json.dumps(ml_res)))
-    db.session.commit(); log(f"analyse {ha[:8]}/{hb[:8]}", u.id)
-    return jsonify(verdict=r["verdict"], counts=c, log10_lr=round(r["log10_lr"], 2), p_value=r["p_value"], anomaly=r["anomaly"],
+    rec = Analysis(user_id=u.id, hash_a=ha, hash_b=hb, verdict=r["verdict"], identical=c["identical"], discordant=c["discordant"],
+                   missing=c["missing"], log10_lr=r["log10_lr"], p_value=r["p_value"], anomaly=r["anomaly"],
+                   ml_json=json.dumps(ml_res), rows_json=json.dumps(r["rows"]))
+    db.session.add(rec); db.session.commit(); log(f"analyse {ha[:8]}/{hb[:8]}", u.id)
+    return jsonify(id=rec.id, verdict=r["verdict"], counts=c, log10_lr=round(r["log10_lr"], 2), p_value=r["p_value"], anomaly=r["anomaly"],
                    ml=ml_res, ml_models=ml_models, hash_a=ha[:16], hash_b=hb[:16], rows=r["rows"])
 
 @app.get("/api/history")
@@ -175,7 +288,7 @@ def api_history():
     u = current_user()
     if not u: abort(401)
     q = Analysis.query.filter_by(user_id=u.id).order_by(Analysis.id.desc()).limit(20)
-    return jsonify([{"date": a.created_at.strftime("%d/%m/%Y %H:%M"), "verdict": a.verdict, "lr": round(a.log10_lr, 1), "identical": a.identical} for a in q])
+    return jsonify([{"id": a.id, "date": a.created_at.strftime("%d/%m/%Y %H:%M"), "verdict": a.verdict, "lr": round(a.log10_lr, 1), "identical": a.identical} for a in q])
 
 @app.post("/api/scenario")
 def api_scenario():
@@ -229,6 +342,52 @@ def api_export():
              "verdict": a.verdict, "identical": a.identical, "discordant": a.discordant, "missing": a.missing,
              "log10_lr": a.log10_lr, "p_value": a.p_value, "anomaly": a.anomaly} for a in q]
     return jsonify(rows)
+
+@app.post("/api/import")
+@login_required
+@limiter.limit("40 per hour")
+def api_import():
+    f = request.files.get("file")
+    if not f or not f.filename: abort(400)
+    ext = f.filename.rsplit(".", 1)[-1].lower()
+    if ext not in ("csv", "txt", "tsv", "xlsx"): abort(400)
+    data = f.read(100 * 1024 + 1)
+    if len(data) > 100 * 1024: abort(413)
+    if ext == "xlsx":
+        try:
+            from openpyxl import load_workbook
+            wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+            lines = []
+            for row in wb.active.iter_rows(values_only=True):
+                cells = [str(c).strip() for c in row if c is not None and str(c).strip()]
+                if cells: lines.append(",".join(cells))
+            text = "\n".join(lines[:60])
+        except Exception:
+            abort(400)
+    else:
+        text = data.decode("utf-8-sig", errors="replace")
+        if "\ufffd" in text: text = data.decode("latin-1", errors="replace")
+    prof, errs = engine.parse_profile(text)
+    if errs: return jsonify(errors=errs), 422
+    return jsonify(text=engine.to_text(prof), loci=len(prof))
+
+@app.get("/api/report/<int:aid>")
+@login_required
+def api_report(aid):
+    u = current_user()
+    a = Analysis.query.filter_by(id=aid, user_id=u.id).first() or abort(404)
+    from cellid.report import build_report
+    buf = build_report(a, u.email)
+    return send_file(buf, mimetype="application/pdf", as_attachment=True,
+                     download_name=f"cellid-rapport-{aid}.pdf")
+
+@app.get("/api/charts")
+@login_required
+def api_charts():
+    u = current_user()
+    if not u: abort(401)
+    from cellid import charts
+    return jsonify(charts.visualization_data())
 
 @app.get("/manifest.webmanifest")
 def manifest():
