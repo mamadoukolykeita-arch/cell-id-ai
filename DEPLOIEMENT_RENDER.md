@@ -1,44 +1,38 @@
 # Déployer CELL-ID AI sur Render (URL publique permanente)
 
-URL obtenue (permanente) : `https://<nom-du-service>.onrender.com`
+Le dépôt GitHub est déjà prêt : https://github.com/mamadoukolykeita-arch/cell-id-ai
 
-## 1) Mettre le projet sur GitHub (à faire une fois)
-Dans le dossier du projet :
-```bash
-cd ~/Documents/cell-id-ai
-git init
-git add .
-git commit -m "CELL-ID AI prêt pour déploiement"
-```
-Puis crée un dépôt sur https://github.com/new (sans README) et pousse :
-```bash
-git remote add origin https://github.com/<TON_COMPTE>/<TON_DEPOT>.git
-git branch -M main
-git push -u origin main
-```
+## 1) Compte Render
+1. Va sur https://render.com et clique **Sign up**.
+2. Choisis **Sign up with GitHub** (le dépôt est déjà poussé) **ou** crée un compte avec ton adresse iCloud puis connecte GitHub dans les réglages.
+3. Valide l’e-mail de vérification envoyé à ton adresse.
 
-## 2) Créer le service sur Render
-1. Crée un compte sur https://render.com (gratuit) et connecte ton GitHub.
-2. Clique **New +** → **Blueprint**.
-3. Sélectionne le dépôt GitHub du projet. Render détecte `render.yaml`.
-4. Clique **Apply**. Render va :
-   - installer les dépendances (`pip install -r requirements.txt`)
-   - initialiser la base (`flask --app app init-db`)
-   - entraîner les modèles IA (`flask --app app train-ml`)
-   - démarrer l'app avec gunicorn
+## 2) Déploiement (une seule action)
+1. Ouvre directement ce lien : https://render.com/deploy?repo=https://github.com/mamadoukolykeita-arch/cell-id-ai
+2. Render détecte automatiquement `render.yaml` (blueprint).
+3. Vérifie qu’il va créer :
+   - une base **Postgres gratuite** `cellid-db`,
+   - le service web `cell-id-ai` (Python, gunicorn).
+4. Clique **Apply**.
 
-## 3) Accéder à ton application (permanent)
-- L'URL est affichée dans le tableau de bord Render, ex. `https://cell-id-ai.onrender.com`.
-- Ouvre l'URL → page **Créer un compte** → inscris-toi → connecte-toi.
-- Le lien est permanent (ne change pas). Sur le plan gratuit, le service peut se mettre en veille après inactivité : le premier chargement peut prendre ~30-60 s.
+Le build installe les dépendances, initialise la base Postgres et entraîne les modèles IA.
 
-## 4) (Optionnel) Créer un compte admin
+## 3) URL permanente
+L’URL s’affiche dans le tableau de bord Render : `https://cell-id-ai.onrender.com` (ou équivalent).
+Elle ne change pas et fonctionne sur téléphone, ordinateur et chez tes amis, même quand ton Mac est éteint.
+
+- Plan gratuit : le service peut se mettre en veille après inactivité ; le premier chargement prend ~30-60 s.
+- Inscris-toi sur l’URL, puis donne le lien à tes amis.
+
+## 4) (Optionnel) Compte admin
 Dans Render → ton service → **Shell** :
 ```bash
 flask --app app create-admin ton@email.com
 ```
 
-## Notes
-- La base SQLite est stockée sur le disque persistant (`/var/data/cellid.db`) déclaré dans `render.yaml` (plan avec disque). Si tu restes sur un plan sans disque, remplace `DATABASE_URL` par une base Postgres/MySQL externe pour garder les données.
-- `SECRET_KEY` et `FORCE_HTTPS=1` sont gérés par `render.yaml`.
+## Notes techniques
+- `render.yaml` utilise une **base Postgres managée** (`fromDatabase`) : les données survivent aux redéploiements.
+- Un seul worker gunicorn avec 4 threads : le limiteur de débit en mémoire reste cohérent.
+- `SECRET_KEY` est généré une fois par Render puis conservé ; `FORCE_HTTPS=1` active les cookies sécurisés.
+- Pour les e-mails « mot de passe oublié », ajoute les variables `SMTP_*` dans Render (voir `.env.example`). Sans elles, le lien s’affiche à l’écran.
 - Ne commite jamais ton fichier `.env` (déjà ignoré par `.gitignore`).

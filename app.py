@@ -14,10 +14,13 @@ from cellid import engine, ml
 
 load_dotenv()
 https = os.getenv("FORCE_HTTPS", "0") == "1"
+_db_url = os.getenv("DATABASE_URL", "sqlite:///dev.db")
+if _db_url.startswith("postgres://"):  # Render fournit postgres://, SQLAlchemy exige le driver explicite
+    _db_url = _db_url.replace("postgres://", "postgresql+psycopg2://", 1)
 app = Flask(__name__)
 app.config.update(
     SECRET_KEY=os.getenv("SECRET_KEY") or os.urandom(32).hex(),
-    SQLALCHEMY_DATABASE_URI=os.getenv("DATABASE_URL", "sqlite:///dev.db"),
+    SQLALCHEMY_DATABASE_URI=_db_url,
     SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict", SESSION_COOKIE_SECURE=https,
     PERMANENT_SESSION_LIFETIME=timedelta(minutes=20), MAX_CONTENT_LENGTH=100 * 1024)
 db = SQLAlchemy(app); bcrypt = Bcrypt(app); csrf = CSRFProtect(app)
