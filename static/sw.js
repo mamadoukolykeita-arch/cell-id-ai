@@ -1,5 +1,5 @@
-const CACHE = 'cellid-v1';
-const ASSETS = ['/', '/static/style.css', '/static/app.js', '/static/manifest.webmanifest', '/static/icons/icon-192.png', '/static/icons/icon-512.png'];
+const CACHE = 'cellid-v2';
+const ASSETS = ['/', '/static/style.css', '/static/app.js', '/static/manifest.webmanifest', '/static/hero-dna.svg', '/static/icons/icon-192.png', '/static/icons/icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
 });
